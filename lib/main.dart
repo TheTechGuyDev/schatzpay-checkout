@@ -437,7 +437,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
           clipBehavior: Clip.antiAlias,
           child: logo.startsWith('http')
-              ? Image.network(logo, fit: BoxFit.cover,
+              ? Image.network(logo, fit: BoxFit.cover, webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                   errorBuilder: (_, _, _) => const Icon(Icons.storefront_rounded, color: _brand))
               : const Icon(Icons.storefront_rounded, color: _brand, size: 26),
         ),
