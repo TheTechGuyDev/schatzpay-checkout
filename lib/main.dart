@@ -155,7 +155,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   Map<String, dynamic> get _demoPayment => {
         'code': 'demo',
-        'reference': 'DEMO-1001',
+        'reference': 'SPY-DEMO1001',
         'amount': 12500,
         'description': 'Domain',
         'status': 'pending',
@@ -778,6 +778,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
             _row('Amount Paid', money(amount, '${_pay?['currency'] ?? 'NGN'}')),
             const SizedBox(height: 10),
             _row('Reference', '${_pay?['reference'] ?? ''}'),
+            if ((_pay?['order_reference'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _row('Order reference', '${_pay?['order_reference']}'),
+            ],
           ]),
         ),
         const SizedBox(height: 20),
