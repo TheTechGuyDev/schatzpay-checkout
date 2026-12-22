@@ -814,12 +814,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
     ]);
   }
 
-  Widget _row(String k, String v) => Row(children: [
-        Text(k, style: const TextStyle(color: _soft, fontSize: 14)),
-        const Spacer(),
-        Flexible(
+  // Labels in one column, values all starting on the same line.
+  Widget _row(String k, String v) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 130,
+          child: Text(k, style: const TextStyle(color: _soft, fontSize: 14)),
+        ),
+        Expanded(
           child: Text(v,
-              textAlign: TextAlign.right,
+              textAlign: TextAlign.left,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: _ink, fontSize: 14, fontWeight: FontWeight.w700)),
         ),
