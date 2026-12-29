@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 
 import 'config.dart';
+import 'store.dart';
 
 // ---------------------------------------------------------------------
 // SchatzPay checkout (checkout.schatzpay.com/?p=<code>)
@@ -22,6 +23,16 @@ const _tint = Color(0xFFF1ECFC);
 
 void main() => runApp(const CheckoutApp());
 
+/// checkout.schatzpay.com/store/<slug>  public store
+/// checkout.schatzpay.com/call/<code>   call link, continues in SchatzApp
+/// anything else                        payment checkout (?p=<code>)
+Widget _home() {
+  final seg = Uri.base.pathSegments.where((e) => e.isNotEmpty).toList();
+  if (seg.length >= 2 && seg[0] == 'store') return StorePage(slug: seg[1].toLowerCase());
+  if (seg.length >= 2 && seg[0] == 'call') return CallLinkPage(code: seg[1].toUpperCase());
+  return const CheckoutPage();
+}
+
 class CheckoutApp extends StatelessWidget {
   const CheckoutApp({super.key});
 
@@ -35,7 +46,7 @@ class CheckoutApp extends StatelessWidget {
           scaffoldBackgroundColor: const Color(0xFF4A1FC4),
           textSelectionTheme: const TextSelectionThemeData(cursorColor: _brand),
         ),
-        home: const CheckoutPage(),
+        home: _home(),
       );
 }
 
