@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
 
 import 'config.dart';
+import 'store_checkout.dart';
 
 // ---------------------------------------------------------------------
 // Public store: checkout.schatzpay.com/store/<slug>
@@ -107,75 +108,16 @@ class _StorePageState extends State<StorePage> {
           const SnackBar(content: Text('Add something to your cart first')));
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (c) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1ECFC),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(children: [
-              const Icon(Icons.storefront_rounded, color: _purple),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text('${_s?['business_name'] ?? 'Store'}',
-                    style: const TextStyle(
-                        color: _ink, fontWeight: FontWeight.w700, fontSize: 16)),
-              ),
-              Text(_money(_total, _currency),
-                  style: const TextStyle(
-                      color: _purple, fontWeight: FontWeight.w800, fontSize: 17)),
-            ]),
-          ),
-          const SizedBox(height: 18),
-          const Text('Pay with Schatz',
-              style: TextStyle(color: _ink, fontWeight: FontWeight.w800, fontSize: 20)),
-          const SizedBox(height: 6),
-          const Text(
-              'Your cart opens in SchatzApp. Sign in and confirm with your wallet PIN.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: _soft, fontSize: 13.5)),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                final cart = _cart.entries
-                    .where((e) => e.value > 0)
-                    .map((e) => '${e.key}:${e.value}')
-                    .join(',');
-                web.window.location.href =
-                    '$appWebUrl?store=${Uri.encodeComponent(widget.slug)}&cart=${Uri.encodeComponent(cart)}';
-              },
-              icon: const Icon(Icons.phone_iphone_rounded),
-              label: const Text('Continue on SchatzApp',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _purple,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.verified_user_rounded, color: Color(0xFF16A34A), size: 18),
-            SizedBox(width: 6),
-            Text('Your information is secure and encrypted',
-                style: TextStyle(color: _soft, fontSize: 12.5)),
-          ]),
-        ]),
-      ),
+    openStoreCheckout(
+      context,
+      slug: widget.slug,
+      business: '${_s?['business_name'] ?? 'Store'}',
+      items: [
+        for (final e in _cart.entries)
+          if (e.value > 0) {'product_id': e.key, 'qty': e.value}
+      ],
+      total: _total,
+      currency: _currency,
     );
   }
 
