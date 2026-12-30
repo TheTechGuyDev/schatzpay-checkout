@@ -11,8 +11,9 @@ import 'package:web/web.dart' as web;
 import 'config.dart';
 
 // ---------------------------------------------------------------------
-// Web store checkout: SchatzWallet account + PIN -> code in SchatzApp ->
-// paid -> receipt (kept in this browser too).
+// Web store checkout. Web: SchatzWallet account + PIN -> code in SchatzApp.
+// SchatzApp: account -> pay card in the app, approved with the wallet PIN.
+// Then the receipt (kept in this browser too).
 // ---------------------------------------------------------------------
 
 const _brand = Color(0xFF5B21D6);
@@ -49,6 +50,18 @@ Future<Map<String, dynamic>> _post(String path, Map body) async {
   return {'success': false, 'message': 'Check your internet connection and try again.'};
 }
 
+Future<Map<String, dynamic>> _get(String path) async {
+  try {
+    final r = await http.get(Uri.parse('$apiBase$path'), headers: {
+      'apikey': supabaseAnonKey,
+      'Authorization': 'Bearer $supabaseAnonKey',
+    }).timeout(const Duration(seconds: 20));
+    final d = jsonDecode(r.body);
+    if (d is Map<String, dynamic>) return d;
+  } catch (_) {}
+  return {'success': false};
+}
+
 /// Opens checkout for a cart. Returns when the customer leaves it.
 Future<void> openStoreCheckout(BuildContext context,
     {required String slug,
@@ -62,7 +75,7 @@ Future<void> openStoreCheckout(BuildContext context,
   ));
 }
 
-enum _Step { choose, account, code, done }
+enum _Step { choose, account, code, appAccount, appWaiting, done }
 
 class StoreCheckoutPage extends StatefulWidget {
   const StoreCheckoutPage({
@@ -94,6 +107,7 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
   Map<String, dynamic>? _receipt;
   int _resendIn = 0;
   Timer? _timer;
+  Timer? _poll;
 
   final _account = TextEditingController();
   final _pin = TextEditingController();
@@ -114,6 +128,7 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _poll?.cancel();
     super.dispose();
   }
 
@@ -163,6 +178,57 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
         _error = '${r['message'] ?? 'Something went wrong'}';
       });
     }
+  }
+
+  // ---------- SchatzApp: account, then approve in the app ----------
+  Future<void> _appRequest() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    if (!await _ensureOrder()) {
+      setState(() => _busy = false);
+      return;
+    }
+    final r = await _post('/store/order/$_orderCode/app/request', {
+      'account': _account.text.trim().toUpperCase(),
+    });
+    if (!mounted) return;
+    if (r['success'] == true && r['paid'] == true) {
+      _finish(Map<String, dynamic>.from(r['receipt'] as Map));
+      return;
+    }
+    if (r['success'] != true) {
+      setState(() {
+        _busy = false;
+        _error = '${r['message'] ?? 'Something went wrong'}';
+      });
+      return;
+    }
+    setState(() {
+      _payer = '${r['name'] ?? ''}';
+      _busy = false;
+      _step = _Step.appWaiting;
+    });
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 3), (_) async {
+      final st = await _get('/store/order/$_orderCode/status');
+      if (!mounted) return;
+      if (st['status'] == 'paid' && st['receipt'] is Map) {
+        _poll?.cancel();
+        _finish(Map<String, dynamic>.from(st['receipt'] as Map));
+      } else if (st['declined'] == true) {
+        _poll?.cancel();
+        setState(() {
+          _step = _Step.appAccount;
+          _error = 'The payment was declined in SchatzApp.';
+        });
+      } else if (st['status'] == 'expired') {
+        _poll?.cancel();
+        setState(() => _error = 'This order has expired. Go back to the store and try again.');
+      }
+    });
   }
 
   void _countdown() {
@@ -292,11 +358,10 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
         const Text('How would you like to pay?',
             style: TextStyle(color: _ink, fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 18),
-        _primary('Continue on SchatzApp', () {
-          final cart = widget.items.map((e) => '${e['product_id']}:${e['qty']}').join(',');
-          web.window.location.href =
-              '$appWebUrl?store=${Uri.encodeComponent(widget.slug)}&cart=${Uri.encodeComponent(cart)}';
-        }, icon: Icons.phone_iphone_rounded),
+        _primary('Continue on SchatzApp', () => setState(() {
+              _error = null;
+              _step = _Step.appAccount;
+            }), icon: Icons.phone_iphone_rounded),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
@@ -336,6 +401,61 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
             )),
         const SizedBox(height: 20),
         _primary('Continue', _accountOk && _pin.text.length >= 4 ? _start : null, icon: Icons.arrow_forward_rounded),
+      ]);
+
+  Widget _appAccountStep() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        _back(() => setState(() => _step = _Step.choose)),
+        _merchantRow(),
+        const SizedBox(height: 20),
+        const Text('Enter Your SchatzWallet Account',
+            textAlign: TextAlign.center, style: TextStyle(color: _ink, fontSize: 22, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        const Text("We'll send this payment to your SchatzApp. Approve it there with your wallet PIN.",
+            textAlign: TextAlign.center, style: TextStyle(color: _soft, fontSize: 14)),
+        const SizedBox(height: 16),
+        _field(_account, 'SFZ0000000000', Icons.person_rounded,
+            fmt: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')), LengthLimitingTextInputFormatter(14)]),
+        const SizedBox(height: 20),
+        _primary('Send to SchatzApp', _accountOk ? _appRequest : null, icon: Icons.arrow_forward_rounded),
+        const SizedBox(height: 12),
+        const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.verified_user_rounded, color: Color(0xFF16A34A), size: 18),
+          SizedBox(width: 6),
+          Text('You will confirm the payment in your app', style: TextStyle(color: _soft, fontSize: 13)),
+        ]),
+      ]);
+
+  Widget _appWaitingStep() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        const SizedBox(height: 6),
+        const Center(
+          child: SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 3, color: _brand)),
+        ),
+        const SizedBox(height: 16),
+        const Text('Open SchatzApp to approve',
+            textAlign: TextAlign.center, style: TextStyle(color: _ink, fontSize: 22, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Text(
+            'A payment card for ${storeMoney(widget.total, widget.currency)} to ${widget.business} is waiting in '
+            '${(_payer ?? '').isNotEmpty ? "$_payer's" : 'your'} SchatzApp. Enter your wallet PIN there and tap Confirm Payment.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: _soft, fontSize: 14)),
+        const SizedBox(height: 18),
+        _merchantRow(),
+        const SizedBox(height: 16),
+        TextButton(
+          onPressed: _busy ? null : _appRequest,
+          child: const Text("Didn't get it? Send again", style: TextStyle(color: _brand, fontWeight: FontWeight.w700)),
+        ),
+        TextButton(
+          onPressed: () {
+            _poll?.cancel();
+            setState(() {
+              _error = null;
+              _step = _Step.account;
+            });
+          },
+          child: const Text('Pay on web instead', style: TextStyle(color: _soft)),
+        ),
       ]);
 
   Widget _codeStep() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -416,6 +536,8 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
                       _Step.choose => _choose(),
                       _Step.account => _accountStep(),
                       _Step.code => _codeStep(),
+                      _Step.appAccount => _appAccountStep(),
+                      _Step.appWaiting => _appWaitingStep(),
                       _Step.done => const SizedBox.shrink(),
                     },
                     if (_error != null) ...[
@@ -477,6 +599,91 @@ class ReceiptView extends StatelessWidget {
       ..writeln('Total paid: ${storeMoney((receipt['total'] as num?) ?? 0, _cur)}')
       ..write('Paid with SchatzWallet');
     return b.toString();
+  }
+
+  static String _esc(Object? v) => '${v ?? ''}'
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+
+  /// A clean page with just the receipt, printed from a hidden frame.
+  String _printHtml() {
+    final at = _paidAt;
+    String row(String k, String v, {bool bold = false}) =>
+        '<div class="row${bold ? ' b' : ''}"><span>${_esc(k)}</span><span>${_esc(v)}</span></div>';
+    final items = StringBuffer();
+    for (final it in (receipt['items'] as List?) ?? const []) {
+      final m = it as Map;
+      items.write(row('${m['qty']} × ${m['name']}',
+          storeMoney(((m['price'] as num?) ?? 0) * ((m['qty'] as num?) ?? 1), _cur)));
+    }
+    final email = '${receipt['business_email'] ?? ''}'.trim();
+    final addr = '${receipt['business_address'] ?? ''}'.trim();
+    return '''<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>Receipt ${_esc(receipt['reference'])}</title>
+<style>
+@page { size: A4; margin: 18mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #fff; color: #16112B;
+  font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.wrap { display: flex; justify-content: center; padding-top: 10px; }
+.card { width: 420px; border: 1px solid #E3DEF0; border-radius: 18px; padding: 24px; }
+.head { display: flex; align-items: center; justify-content: space-between; }
+.brand { font-weight: 800; font-size: 18px; color: #5B21D6; }
+.chip { background: #DCFCE7; color: #16A34A; font-weight: 800; font-size: 11px;
+  padding: 4px 10px; border-radius: 20px; }
+.amt { text-align: center; font-size: 30px; font-weight: 900; margin: 18px 0 2px; }
+.sub { text-align: center; color: #6B6680; font-size: 13px; margin-bottom: 14px; }
+.sec { background: #F1ECFC; border-radius: 12px; padding: 12px 14px; margin-top: 10px; }
+.t { font-size: 10px; letter-spacing: .8px; font-weight: 800; color: #6B6680; margin-bottom: 6px; }
+.row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 3px 0; }
+.row span:first-child { color: #6B6680; }
+.row.b span { color: #16112B; font-weight: 800; }
+.foot { text-align: center; color: #6B6680; font-size: 12px; margin-top: 16px; }
+</style></head><body><div class="wrap"><div class="card">
+<div class="head"><div class="brand">SchatzPay receipt</div><div class="chip">PAID</div></div>
+<div class="amt">${_esc(storeMoney((receipt['total'] as num?) ?? 0, _cur))}</div>
+<div class="sub">Paid with SchatzWallet</div>
+<div class="sec"><div class="t">BUSINESS</div>
+${row('Name', '${receipt['business_name'] ?? ''}')}
+${email.isEmpty ? '' : row('Email', email)}${addr.isEmpty ? '' : row('Address', addr)}</div>
+<div class="sec"><div class="t">CUSTOMER</div>
+${row('Name', '${receipt['customer_name'] ?? ''}')}
+${row('SchatzWallet', '${receipt['customer_account'] ?? ''}')}</div>
+<div class="sec"><div class="t">ITEMS</div>$items
+${row('Total paid', storeMoney((receipt['total'] as num?) ?? 0, _cur), bold: true)}</div>
+<div class="sec"><div class="t">PAYMENT</div>
+${row('Order ref', '${receipt['reference'] ?? ''}')}
+${at == null ? '' : row('Date', '${_date(at)}, ${_time(at)}')}
+${row('Method', 'SchatzWallet')}${row('Status', 'Paid')}</div>
+<div class="foot">Thank you for your purchase · Powered by SchatzPay</div>
+</div></div></body></html>''';
+  }
+
+  void _download() {
+    try {
+      final frame = web.document.createElement('iframe') as web.HTMLIFrameElement;
+      frame.style
+        ..position = 'fixed'
+        ..right = '0'
+        ..bottom = '0'
+        ..width = '0'
+        ..height = '0'
+        ..border = '0';
+      frame.srcdoc = _printHtml().toJS;
+      frame.onload = (web.Event _) {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch (_) {}
+        Future.delayed(const Duration(seconds: 60), () => frame.remove());
+      }.toJS;
+      web.document.body?.append(frame);
+    } catch (_) {
+      web.window.print();
+    }
   }
 
   Future<void> _share(BuildContext context) async {
@@ -632,8 +839,9 @@ class ReceiptView extends StatelessWidget {
                         child: SizedBox(
                           height: 50,
                           child: OutlinedButton.icon(
-                            // The browser's print dialog has "Save as PDF".
-                            onPressed: () => web.window.print(),
+                            // Prints only the receipt, centred on a white
+                            // page; the print dialog has "Save as PDF".
+                            onPressed: _download,
                             icon: const Icon(Icons.download_rounded),
                             label: const Text('Download'),
                             style: OutlinedButton.styleFrom(
