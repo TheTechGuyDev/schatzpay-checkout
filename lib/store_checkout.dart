@@ -621,6 +621,7 @@ class ReceiptView extends StatelessWidget {
     final email = '${receipt['business_email'] ?? ''}'.trim();
     final addr = '${receipt['business_address'] ?? ''}'.trim();
     return '''<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Receipt ${_esc(receipt['reference'])}</title>
 <style>
 @page { size: A4; margin: 18mm; }
@@ -628,8 +629,9 @@ class ReceiptView extends StatelessWidget {
 html, body { margin: 0; background: #fff; color: #16112B;
   font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.wrap { display: flex; justify-content: center; padding-top: 10px; }
-.card { width: 420px; border: 1px solid #E3DEF0; border-radius: 18px; padding: 24px; }
+.wrap { display: flex; justify-content: center; padding: 10px; }
+.row span:last-child { text-align: right; word-break: break-all; }
+.card { width: 420px; max-width: 100%; border: 1px solid #E3DEF0; border-radius: 18px; padding: 24px; }
 .head { display: flex; align-items: center; justify-content: space-between; }
 .brand { font-weight: 800; font-size: 18px; color: #5B21D6; }
 .chip { background: #DCFCE7; color: #16A34A; font-weight: 800; font-size: 11px;
@@ -663,6 +665,19 @@ ${row('Method', 'SchatzWallet')}${row('Status', 'Paid')}</div>
   }
 
   void _download() {
+    // Phones can't print a hidden frame (the PDF comes out blank), so the
+    // receipt opens as its own page, which prints itself.
+    final ua = web.window.navigator.userAgent;
+    if (RegExp(r'Android|iPhone|iPad|iPod|Mobi', caseSensitive: false).hasMatch(ua)) {
+      try {
+        final html = _printHtml().replaceFirst('</body>',
+            '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},500);});</script></body>');
+        final blob = web.Blob([html.toJS].toJS, web.BlobPropertyBag(type: 'text/html'));
+        final url = web.URL.createObjectURL(blob);
+        final w = web.window.open(url, '_blank');
+        if (w != null) return;
+      } catch (_) {}
+    }
     try {
       final frame = web.document.createElement('iframe') as web.HTMLIFrameElement;
       frame.style
