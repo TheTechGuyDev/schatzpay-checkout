@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:web/web.dart' as web;
@@ -125,17 +126,27 @@ class _StorePageState extends State<StorePage> {
     final photos = _photos(p);
     if (photos.isEmpty) return;
     var i = 0;
+    final pc = PageController();
+    void go(int x) =>
+        pc.animateToPage(x, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
     showDialog(
       context: context,
       barrierColor: Colors.black,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => Stack(children: [
-          PageView.builder(
-            itemCount: photos.length,
-            onPageChanged: (x) => set(() => i = x),
-            itemBuilder: (_, x) => InteractiveViewer(
-              maxScale: 4,
-              child: Center(child: _img(photos[x], fit: BoxFit.contain)),
+          // Slides with a finger, a mouse drag or the arrows.
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(c).copyWith(dragDevices: {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+              PointerDeviceKind.stylus,
+            }),
+            child: PageView.builder(
+              controller: pc,
+              itemCount: photos.length,
+              onPageChanged: (x) => set(() => i = x),
+              itemBuilder: (_, x) => Center(child: _img(photos[x], fit: BoxFit.contain)),
             ),
           ),
           Positioned(
@@ -146,6 +157,32 @@ class _StorePageState extends State<StorePage> {
               onPressed: () => Navigator.pop(c),
             ),
           ),
+          if (photos.length > 1 && i > 0)
+            Positioned(
+              left: 12,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: Colors.white24),
+                  icon: const Icon(Icons.chevron_left_rounded, color: Colors.white, size: 32),
+                  onPressed: () => go(i - 1),
+                ),
+              ),
+            ),
+          if (photos.length > 1 && i < photos.length - 1)
+            Positioned(
+              right: 12,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: Colors.white24),
+                  icon: const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 32),
+                  onPressed: () => go(i + 1),
+                ),
+              ),
+            ),
           if (photos.length > 1)
             Positioned(
               bottom: 28,
@@ -153,13 +190,16 @@ class _StorePageState extends State<StorePage> {
               right: 0,
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 for (var x = 0; x < photos.length; x++)
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    width: x == i ? 18 : 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: x == i ? Colors.white : Colors.white38,
-                      borderRadius: BorderRadius.circular(4),
+                  GestureDetector(
+                    onTap: () => go(x),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      width: x == i ? 18 : 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: x == i ? Colors.white : Colors.white38,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
               ]),
@@ -167,6 +207,19 @@ class _StorePageState extends State<StorePage> {
         ]),
       ),
     );
+  }
+
+  // Product description, ratings and reviews.
+  void _openDetails(Map p) {
+    showDialog(
+      context: context,
+      builder: (c) => ProductDetailsDialog(product: Map<String, dynamic>.from(p)),
+    );
+  }
+
+  // Past purchases saved in this browser.
+  void _openHistory() {
+    showDialog(context: context, builder: (c) => const PurchaseHistoryDialog());
   }
 
   @override
@@ -221,9 +274,20 @@ class _StorePageState extends State<StorePage> {
               child: SafeArea(
                 bottom: false,
                 child: Column(children: [
-                  const Text('Catalog',
-                      style: TextStyle(
-                          color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                  Row(children: [
+                    const SizedBox(width: 44),
+                    const Expanded(
+                      child: Text('Catalog',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                    ),
+                    IconButton(
+                      tooltip: 'My purchases',
+                      onPressed: _openHistory,
+                      icon: const Icon(Icons.receipt_long_rounded, color: Colors.white),
+                    ),
+                  ]),
                   const SizedBox(height: 16),
                   Row(children: [
                     Container(
@@ -367,6 +431,22 @@ class _StorePageState extends State<StorePage> {
                                       ),
                                     ),
                                   ),
+                                  if ('${p['description'] ?? ''}'.trim().isNotEmpty)
+                                    GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _openDetails(p),
+                                      child: const Padding(
+                                        padding: EdgeInsets.only(top: 6),
+                                        child: Center(
+                                          child: Text('View description',
+                                              style: TextStyle(
+                                                  color: _purple,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  decoration: TextDecoration.underline)),
+                                        ),
+                                      ),
+                                    ),
                                 ]),
                               ),
                             ]),
@@ -495,6 +575,233 @@ class _CallLinkPageState extends State<CallLinkPage> {
             ],
           ]),
         ),
+      ),
+    );
+  }
+}
+
+
+// ---------------------------------------------------------------------
+// "View description": full description, ratings and reviews of an item.
+// Reviews are written in SchatzApp by people who bought the item.
+// ---------------------------------------------------------------------
+class ProductDetailsDialog extends StatefulWidget {
+  const ProductDetailsDialog({super.key, required this.product});
+  final Map<String, dynamic> product;
+
+  @override
+  State<ProductDetailsDialog> createState() => _ProductDetailsDialogState();
+}
+
+class _ProductDetailsDialogState extends State<ProductDetailsDialog> {
+  Map<String, dynamic>? _info;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await http
+          .post(Uri.parse('$supabaseUrl/rest/v1/rpc/catalogue_product_info'),
+              headers: {
+                'apikey': supabaseAnonKey,
+                'Authorization': 'Bearer $supabaseAnonKey',
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({'p_product': '${widget.product['id']}'}))
+          .timeout(const Duration(seconds: 20));
+      final d = jsonDecode(r.body);
+      if (d is Map) _info = Map<String, dynamic>.from(d);
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Widget _stars(num v, double size) => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 1; i <= 5; i++)
+          Icon(v >= i - 0.25 ? Icons.star_rounded : Icons.star_outline_rounded,
+              color: const Color(0xFFFBBF24), size: size),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.product;
+    final rating = (_info?['rating'] as Map?) ?? const {};
+    final avg = (rating['average'] as num?) ?? 0;
+    final count = (rating['count'] as num?)?.toInt() ?? 0;
+    final reviews = [
+      for (final r in (_info?['reviews'] as List?) ?? const []) Map<String, dynamic>.from(r as Map)
+    ];
+    final photos = [for (final x in (p['photos'] as List?) ?? const []) '$x'];
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.all(18),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 18, 20, 20), children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(width: 72, height: 72, child: _img(photos.isEmpty ? '' : photos.first)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${p['name'] ?? ''}',
+                    style: const TextStyle(color: _ink, fontSize: 17, fontWeight: FontWeight.w800)),
+                Text(_money((p['price'] as num?) ?? 0, '${p['currency']}'),
+                    style: const TextStyle(color: _purple, fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Row(children: [
+                  _stars(avg, 16),
+                  const SizedBox(width: 6),
+                  Text(count == 0 ? 'No reviews yet' : '$avg ($count)',
+                      style: const TextStyle(color: _soft, fontSize: 12.5)),
+                ]),
+              ]),
+            ),
+            IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close_rounded, color: _soft),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          const Text('DESCRIPTION',
+              style: TextStyle(color: _soft, fontSize: 11, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Text('${p['description'] ?? ''}'.trim(),
+              style: const TextStyle(color: _ink, fontSize: 14.5, height: 1.45)),
+          const SizedBox(height: 20),
+          const Text('REVIEWS',
+              style: TextStyle(color: _soft, fontSize: 11, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: Center(child: CircularProgressIndicator(color: _purple)),
+            )
+          else if (reviews.isEmpty)
+            const Text('No reviews for this item yet.', style: TextStyle(color: _soft, fontSize: 13.5))
+          else
+            for (final r in reviews)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(12)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text('${r['name'] ?? 'Customer'}',
+                          style: const TextStyle(color: _ink, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                    ),
+                    _stars((r['stars'] as num?) ?? 0, 14),
+                  ]),
+                  if ('${r['body'] ?? ''}'.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('${r['body']}', style: const TextStyle(color: _ink, fontSize: 13.5, height: 1.35)),
+                  ],
+                ]),
+              ),
+          const SizedBox(height: 6),
+          const Text('Bought this item? Rate it in SchatzApp within 2 months of buying.',
+              style: TextStyle(color: _soft, fontSize: 12)),
+        ]),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------
+// My purchases: receipts saved in this browser after paying.
+// ---------------------------------------------------------------------
+class PurchaseHistoryDialog extends StatelessWidget {
+  const PurchaseHistoryDialog({super.key});
+
+  List<Map<String, dynamic>> _saved() {
+    try {
+      final raw = web.window.localStorage.getItem('schatz_receipts');
+      if (raw == null || raw.isEmpty) return const [];
+      return [for (final r in jsonDecode(raw) as List) Map<String, dynamic>.from(r as Map)];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _saved();
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.all(18),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 620),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+            child: Row(children: [
+              const Expanded(
+                child: Text('My purchases',
+                    style: TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w800)),
+              ),
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close_rounded, color: _soft),
+              ),
+            ]),
+          ),
+          if (list.isEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 10, 24, 28),
+              child: Text('No purchases on this browser yet. Receipts show here after you pay.',
+                  textAlign: TextAlign.center, style: TextStyle(color: _soft)),
+            )
+          else
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+                itemCount: list.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (_, i) {
+                  final r = list[i];
+                  final at = DateTime.tryParse('${r['paid_at'] ?? ''}')?.toLocal();
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (c) => ReceiptView(receipt: r, onBack: () => Navigator.of(c).pop()),
+                    )),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(14)),
+                      child: Row(children: [
+                        const Icon(Icons.receipt_long_rounded, color: _purple),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('${r['business_name'] ?? 'Store'}',
+                                style: const TextStyle(color: _ink, fontWeight: FontWeight.w700)),
+                            Text(
+                                [
+                                  '${r['reference'] ?? ''}',
+                                  if (at != null) '${at.day}/${at.month}/${at.year}',
+                                ].where((x) => x.isNotEmpty).join(' · '),
+                                style: const TextStyle(color: _soft, fontSize: 12)),
+                          ]),
+                        ),
+                        Text(_money((r['total'] as num?) ?? 0, '${r['currency'] ?? 'NGN'}'),
+                            style: const TextStyle(color: _purple, fontWeight: FontWeight.w800)),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ]),
       ),
     );
   }

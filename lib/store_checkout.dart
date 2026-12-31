@@ -510,7 +510,9 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_step == _Step.done && _receipt != null) return ReceiptView(receipt: _receipt!);
+    if (_step == _Step.done && _receipt != null) {
+      return ReceiptView(receipt: _receipt!, onBack: () => Navigator.of(context).pop());
+    }
     return Scaffold(
       backgroundColor: const Color(0xFF4A1FC4),
       body: SafeArea(
@@ -567,8 +569,11 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
 // Receipt
 // ---------------------------------------------------------------------
 class ReceiptView extends StatelessWidget {
-  const ReceiptView({super.key, required this.receipt});
+  const ReceiptView({super.key, required this.receipt, this.onBack});
   final Map<String, dynamic> receipt;
+
+  /// "Return to catalog": closes the receipt and shows the store again.
+  final VoidCallback? onBack;
 
   String get _cur => '${receipt['currency'] ?? 'NGN'}';
 
@@ -868,6 +873,24 @@ ${row('Method', 'SchatzWallet')}${row('Status', 'Paid')}</div>
                         ),
                       ),
                     ]),
+                    if (onBack != null) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: TextButton.icon(
+                          onPressed: onBack,
+                          style: TextButton.styleFrom(
+                            foregroundColor: _brand,
+                            backgroundColor: _brand.withValues(alpha: 0.08),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          ),
+                          icon: const Icon(Icons.storefront_rounded, size: 18),
+                          label: const Text('Return to catalog',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     const Text('Thank you for your purchase! Electronically generated receipt.',
                         textAlign: TextAlign.center, style: TextStyle(color: _soft, fontSize: 12)),
