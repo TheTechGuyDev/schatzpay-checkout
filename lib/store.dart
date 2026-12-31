@@ -717,6 +717,22 @@ class _ProductDetailsDialogState extends State<ProductDetailsDialog> {
                     const SizedBox(height: 4),
                     Text('${r['body']}', style: const TextStyle(color: _ink, fontSize: 13.5, height: 1.35)),
                   ],
+                  if ('${r['reply'] ?? ''}'.trim().isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                      decoration: BoxDecoration(
+                        color: _purple.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: const Border(left: BorderSide(color: _purple, width: 3)),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Reply from ${_info?['business'] ?? 'the seller'}',
+                            style: const TextStyle(color: _purple, fontSize: 12, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text('${r['reply']}', style: const TextStyle(color: _ink, fontSize: 13, height: 1.35)),
+                      ]),
+                    ),
                 ]),
               ),
         ]),
