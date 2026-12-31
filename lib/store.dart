@@ -676,8 +676,21 @@ class _ProductDetailsDialogState extends State<ProductDetailsDialog> {
           Text('${p['description'] ?? ''}'.trim(),
               style: const TextStyle(color: _ink, fontSize: 14.5, height: 1.45)),
           const SizedBox(height: 20),
-          const Text('REVIEWS',
-              style: TextStyle(color: _soft, fontSize: 11, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+          Row(children: [
+            const Expanded(
+              child: Text('REVIEWS',
+                  style: TextStyle(color: _soft, fontSize: 11, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+            ),
+            // Pencil: reviews are written in SchatzApp (buyers are signed in there).
+            IconButton(
+              tooltip: 'Write a review',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text(
+                      'Bought this item? Open it in SchatzApp to write your review (within 2 months of buying).'))),
+              icon: const Icon(Icons.edit_outlined, size: 20, color: _purple),
+            ),
+          ]),
           const SizedBox(height: 8),
           if (_loading)
             const Padding(
@@ -706,9 +719,6 @@ class _ProductDetailsDialogState extends State<ProductDetailsDialog> {
                   ],
                 ]),
               ),
-          const SizedBox(height: 6),
-          const Text('Bought this item? Rate it in SchatzApp within 2 months of buying.',
-              style: TextStyle(color: _soft, fontSize: 12)),
         ]),
       ),
     );
