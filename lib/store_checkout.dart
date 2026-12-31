@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'dart:js_interop';
@@ -706,12 +710,11 @@ ${row('Method', 'SchatzWallet')}${row('Status', 'Paid')}</div>
     }
   }
 
+  // Share the receipt as a picture (same design as the PDF).
   Future<void> _share(BuildContext context) async {
+    final ok = await shareReceiptImage(context, receipt);
+    if (ok) return;
     final text = _text();
-    try {
-      await web.window.navigator.share(web.ShareData(title: 'Receipt ${receipt['reference']}', text: text)).toDart;
-      return;
-    } catch (_) {}
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted) {
       ScaffoldMessenger.of(context)
@@ -752,6 +755,10 @@ ${row('Method', 'SchatzWallet')}${row('Status', 'Paid')}</div>
 
   @override
   Widget build(BuildContext context) {
+    // Get the share picture ready while the receipt is on screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) prepareReceiptImage(context, receipt);
+    });
     final at = _paidAt;
     final items = (receipt['items'] as List?) ?? const [];
     final count = items.fold<int>(0, (a, x) => a + (((x as Map)['qty'] as num?)?.toInt() ?? 1));
@@ -900,6 +907,206 @@ ${row('Method', 'SchatzWallet')}${row('Status', 'Paid')}</div>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+// ---------------------------------------------------------------------
+// Receipt as an image: the white "SchatzPay receipt" card, drawn off
+// screen, then shared as a PNG (or downloaded where sharing files isn't
+// supported).
+// ---------------------------------------------------------------------
+final Map<String, Uint8List> _receiptPng = {};
+final Set<String> _receiptMaking = {};
+
+String _receiptKey(Map<String, dynamic> r) => '${r['reference'] ?? r['order_id'] ?? ''}';
+
+/// Draws the receipt picture ahead of time (phones only allow sharing
+/// straight after a tap, so it must be ready before the tap).
+Future<Uint8List?> prepareReceiptImage(BuildContext context, Map<String, dynamic> receipt) async {
+  final k = _receiptKey(receipt);
+  if (_receiptPng[k] != null) return _receiptPng[k];
+  if (_receiptMaking.contains(k)) return null;
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return null;
+  _receiptMaking.add(k);
+  final key = GlobalKey();
+  final entry = OverlayEntry(
+    builder: (_) => Positioned(
+      left: -4000,
+      top: 0,
+      child: Material(
+        color: Colors.transparent,
+        child: RepaintBoundary(key: key, child: ReceiptImageCard(receipt: receipt)),
+      ),
+    ),
+  );
+  overlay.insert(entry);
+  try {
+    await WidgetsBinding.instance.endOfFrame;
+    await Future.delayed(const Duration(milliseconds: 80));
+    final boundary = key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    final image = await boundary.toImage(pixelRatio: 3);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (data == null) return null;
+    return _receiptPng[k] = data.buffer.asUint8List();
+  } catch (_) {
+    return null;
+  } finally {
+    entry.remove();
+    _receiptMaking.remove(k);
+  }
+}
+
+/// Shares the receipt picture, or downloads it where files can't be shared.
+Future<bool> shareReceiptImage(BuildContext context, Map<String, dynamic> receipt) async {
+  final bytes = _receiptPng[_receiptKey(receipt)] ?? await prepareReceiptImage(context, receipt);
+  if (bytes == null) return false;
+  final name = 'Receipt-${_receiptKey(receipt).replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.png';
+  try {
+    final file = web.File([bytes.toJS].toJS, name, web.FilePropertyBag(type: 'image/png'));
+    final shareData = web.ShareData(files: [file].toJS, title: 'Receipt ${receipt['reference'] ?? ''}');
+    var canShare = false;
+    try {
+      canShare = web.window.navigator.canShare(shareData);
+    } catch (_) {}
+    if (canShare) {
+      try {
+        await web.window.navigator.share(shareData).toDart;
+        return true;
+      } catch (e) {
+        // Closing the share sheet counts as done.
+        if ('$e'.contains('Abort')) return true;
+      }
+    }
+    // No file sharing here: download the picture instead.
+    final blob = web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: 'image/png'));
+    final url = web.URL.createObjectURL(blob);
+    final a = web.document.createElement('a') as web.HTMLAnchorElement
+      ..href = url
+      ..download = name;
+    web.document.body?.append(a);
+    a.click();
+    a.remove();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Receipt image saved. You can share it from your files.')));
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+class ReceiptImageCard extends StatelessWidget {
+  const ReceiptImageCard({super.key, required this.receipt});
+  final Map<String, dynamic> receipt;
+
+  static const _ink = Color(0xFF16112B);
+  static const _soft = Color(0xFF6B6680);
+  static const _sec = Color(0xFFF1ECFC);
+  static const _brandC = Color(0xFF5B21D6);
+
+  String _money(num v) => storeMoney(v, '${receipt['currency'] ?? 'NGN'}');
+
+  Widget _row(String k, String v, {bool bold = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(k,
+              style: TextStyle(
+                  color: bold ? _ink : _soft, fontSize: 13, fontWeight: bold ? FontWeight.w800 : FontWeight.w400)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(v,
+                textAlign: TextAlign.right,
+                style: TextStyle(color: _ink, fontSize: 13, fontWeight: bold ? FontWeight.w800 : FontWeight.w500)),
+          ),
+        ]),
+      );
+
+  Widget _section(String title, List<Widget> rows) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: _sec, borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title,
+              style: const TextStyle(color: _soft, fontSize: 10, letterSpacing: 0.9, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          ...rows,
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final at = DateTime.tryParse('${receipt['paid_at'] ?? ''}')?.toLocal();
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    String when(DateTime d) {
+      final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+      final m = d.minute.toString().padLeft(2, '0');
+      return '${d.day} ${months[d.month - 1]} ${d.year}, $h:$m ${d.hour < 12 ? 'AM' : 'PM'}';
+    }
+
+    final email = '${receipt['business_email'] ?? ''}'.trim();
+    final addr = '${receipt['business_address'] ?? ''}'.trim();
+    final total = (receipt['total'] as num?) ?? 0;
+    return Container(
+      width: 360,
+      color: Colors.white,
+      padding: const EdgeInsets.all(10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE3DEF0)),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            const Expanded(
+              child: Text('SchatzPay receipt',
+                  style: TextStyle(color: _brandC, fontSize: 18, fontWeight: FontWeight.w800)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(20)),
+              child: const Text('PAID',
+                  style: TextStyle(color: Color(0xFF16A34A), fontSize: 11, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Text(_money(total), style: const TextStyle(color: _ink, fontSize: 30, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 2),
+          const Text('Paid with SchatzWallet', style: TextStyle(color: _soft, fontSize: 13)),
+          const SizedBox(height: 4),
+          _section('BUSINESS', [
+            _row('Name', '${receipt['business_name'] ?? ''}'),
+            if (email.isNotEmpty) _row('Email', email),
+            if (addr.isNotEmpty) _row('Address', addr),
+          ]),
+          _section('CUSTOMER', [
+            _row('Name', '${receipt['customer_name'] ?? ''}'),
+            _row('SchatzWallet', '${receipt['customer_account'] ?? ''}'),
+          ]),
+          _section('ITEMS', [
+            for (final it in (receipt['items'] as List?) ?? const [])
+              _row('${(it as Map)['qty']} × ${it['name']}',
+                  _money(((it['price'] as num?) ?? 0) * ((it['qty'] as num?) ?? 1))),
+            _row('Total paid', _money(total), bold: true),
+          ]),
+          _section('PAYMENT', [
+            _row('Order ref', '${receipt['reference'] ?? ''}'),
+            if (at != null) _row('Date', when(at)),
+            _row('Method', 'SchatzWallet'),
+            _row('Status', 'Paid'),
+          ]),
+          const SizedBox(height: 14),
+          const Text('Thank you for your purchase · Powered by SchatzPay',
+              style: TextStyle(color: _soft, fontSize: 12)),
+        ]),
       ),
     );
   }
