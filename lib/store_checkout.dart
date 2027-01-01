@@ -265,6 +265,8 @@ class _StoreCheckoutPageState extends State<StoreCheckoutPage> {
   }
 
   void _finish(Map<String, dynamic> receipt) {
+    // Remember which store it's from (for "Return to catalog" later).
+    receipt = {...receipt, 'store_slug': widget.slug};
     // Backup in this browser, in case the page is closed by mistake.
     try {
       final store = web.window.localStorage;

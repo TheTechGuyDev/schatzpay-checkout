@@ -219,7 +219,7 @@ class _StorePageState extends State<StorePage> {
 
   // Past purchases saved in this browser.
   void _openHistory() {
-    showDialog(context: context, builder: (c) => const PurchaseHistoryDialog());
+    showDialog(context: context, builder: (c) => PurchaseHistoryDialog(currentSlug: widget.slug));
   }
 
   @override
@@ -745,7 +745,10 @@ class _ProductDetailsDialogState extends State<ProductDetailsDialog> {
 // My purchases: receipts saved in this browser after paying.
 // ---------------------------------------------------------------------
 class PurchaseHistoryDialog extends StatelessWidget {
-  const PurchaseHistoryDialog({super.key});
+  const PurchaseHistoryDialog({super.key, required this.currentSlug});
+
+  /// The store on screen now.
+  final String currentSlug;
 
   List<Map<String, dynamic>> _saved() {
     try {
@@ -799,7 +802,18 @@ class PurchaseHistoryDialog extends StatelessWidget {
                   return InkWell(
                     borderRadius: BorderRadius.circular(14),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (c) => ReceiptView(receipt: r, onBack: () => Navigator.of(c).pop()),
+                      builder: (c) => ReceiptView(
+                        receipt: r,
+                        // Back to the store this receipt came from.
+                        onBack: () {
+                          final slug = '${r['store_slug'] ?? ''}';
+                          if (slug.isEmpty || slug == currentSlug) {
+                            Navigator.of(c).popUntil((route) => route.isFirst);
+                          } else {
+                            web.window.location.href = '/store/${Uri.encodeComponent(slug)}';
+                          }
+                        },
+                      ),
                     )),
                     child: Container(
                       padding: const EdgeInsets.all(12),
